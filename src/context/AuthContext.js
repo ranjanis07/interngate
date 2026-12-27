@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -16,6 +17,7 @@ export function AuthProvider({ children }) {
   const {
     isAuthenticated,
     isLoading,
+    error: auth0Error,
     user: auth0User,
     loginWithRedirect,
     logout: auth0Logout,
@@ -24,6 +26,13 @@ export function AuthProvider({ children }) {
 
   const [profile, setProfile] = useState(null);
   const [syncing, setSyncing] = useState(true);
+  const [syncError, setSyncError] = useState(null);
+  const [syncAttempt, setSyncAttempt] = useState(0);
+
+  const retrySync = useCallback(() => {
+    setSyncError(null);
+    setSyncAttempt((count) => count + 1);
+  }, []);
 
   /*
    * Give api.js access to the Auth0 access token.
@@ -42,6 +51,7 @@ export function AuthProvider({ children }) {
 
     if (!isAuthenticated) {
       setProfile(null);
+      setSyncError(null);
       setSyncing(false);
       return;
     }
@@ -50,10 +60,14 @@ export function AuthProvider({ children }) {
     sessionStorage.setItem("interngate_session_active", "true");
 
     if (!auth0User) {
+      setSyncError("Could not load your Auth0 user profile. Please sign in again.");
+      setSyncing(false);
       return;
     }
 
+    let cancelled = false;
     setSyncing(true);
+    setSyncError(null);
 
     const preferredRole = localStorage.getItem("preferred_role") || undefined;
 
@@ -64,27 +78,30 @@ export function AuthProvider({ children }) {
         role: preferredRole,
       })
       .then(({ user }) => {
+        if (cancelled) return;
         sessionStorage.setItem("interngate_session_active", "true");
         console.log("MongoDB user profile:", user);
         setProfile(user);
+        setSyncError(null);
         localStorage.removeItem("preferred_role");
       })
       .catch((error) => {
+        if (cancelled) return;
         console.error("Profile sync failed (backend might be offline or misconfigured):", error);
-        sessionStorage.setItem("interngate_session_active", "true");
-        // Fallback: use Auth0 identity details so user is not stuck in an infinite login loop.
-        // Role always defaults to "student" here — the real role comes from MongoDB only.
-        setProfile({
-          name: auth0User.name || auth0User.nickname || "User",
-          email: auth0User.email || "",
-          role: "student",
-          isOfflineFallback: true,
-        });
+        setProfile(null);
+        setSyncError(
+          error?.message ||
+            "Could not connect to the InternGate server. Please try again."
+        );
       })
       .finally(() => {
-        setSyncing(false);
+        if (!cancelled) setSyncing(false);
       });
-  }, [isAuthenticated, isLoading, auth0User]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, isLoading, auth0User, syncAttempt]);
 
   /*
    * Update profile locally after editing profile settings.
@@ -145,6 +162,9 @@ export function AuthProvider({ children }) {
         user: profile,
         role,
         loading,
+        syncError,
+        auth0Error: auth0Error?.message || null,
+        retrySync,
         loginWithRedirect,
         updateUser,
         logout,

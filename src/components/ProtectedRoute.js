@@ -15,6 +15,10 @@ export default function ProtectedRoute({
     user,
     loading,
     role,
+    syncError,
+    auth0Error,
+    retrySync,
+    logout,
   } = useAuth();
 
   const isSessionActive = sessionStorage.getItem("interngate_session_active") === "true";
@@ -31,6 +35,32 @@ export default function ProtectedRoute({
           <div className="loading-spinner"></div>
           <h2>Loading InternGate...</h2>
           <p className="sub">Checking your session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  /*
+   * Show clear error instead of spinning or routing to the wrong dashboard.
+   */
+  if (auth0Error || syncError) {
+    return (
+      <div className="auth-page">
+        <div className="auth-form" style={{ textAlign: "center", padding: "36px 24px" }}>
+          <h2>Unable to load your account</h2>
+          <p className="sub" style={{ marginBottom: "20px" }}>
+            {auth0Error || syncError}
+          </p>
+          <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
+            {syncError && (
+              <button type="button" onClick={retrySync}>
+                Retry
+              </button>
+            )}
+            <button type="button" className="btn-outline" onClick={logout}>
+              Sign out
+            </button>
+          </div>
         </div>
       </div>
     );

@@ -18,12 +18,25 @@ export async function getToken() {
   return tokenGetter();
 }
 
+const DEFAULT_TIMEOUT_MS = 15000;
+
+function withTimeout(promise, ms, message) {
+  let timer;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), ms);
+    }),
+  ]);
+}
+
 async function request(
   path,
   {
     method = "GET",
     body,
     auth = true,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
   } = {}
 ) {
   const headers = {
@@ -35,15 +48,35 @@ async function request(
       throw new Error("Not authenticated yet");
     }
 
-    const token = await tokenGetter();
+    const token = await withTimeout(
+      tokenGetter(),
+      timeoutMs,
+      "Timed out getting authentication token. Please sign in again."
+    );
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err.name === "AbortError") {
+      throw new Error(
+        "Server did not respond in time. The backend may be waking up or offline."
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 
   const data = await response.json().catch(() => ({}));
 

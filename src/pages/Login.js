@@ -4,7 +4,7 @@ import { useAuth0 } from "@auth0/auth0-react";
 import { useAuth } from "../context/AuthContext";
 
 export default function Login() {
-  const { user, role, loading } = useAuth();
+  const { user, role, loading, syncError, auth0Error, retrySync, logout } = useAuth();
   const { loginWithRedirect, isLoading: auth0Loading, isAuthenticated } = useAuth0();
   const navigate = useNavigate();
   const [selectedRole, setSelectedRole] = useState("student");
@@ -41,6 +41,30 @@ export default function Login() {
         prompt: "login",
       },
     });
+  }
+
+  // Show clear error instead of spinning forever or navigating to the wrong dashboard
+  if (!auth0Loading && !loading && (auth0Error || (isAuthenticated && syncError))) {
+    return (
+      <div className="auth-page">
+        <div className="auth-form" style={{ textAlign: "center", padding: "36px 24px" }}>
+          <h2>Unable to sign in</h2>
+          <p className="sub" style={{ marginBottom: "20px" }}>
+            {auth0Error || syncError}
+          </p>
+          <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
+            {syncError && (
+              <button type="button" onClick={retrySync}>
+                Retry
+              </button>
+            )}
+            <button type="button" className="btn-outline" onClick={logout}>
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   // Show signing-in spinner if we are processing OAuth callback, Auth0 is loading, or profile is syncing
